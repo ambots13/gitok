@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Gitok | History explorer</title><link rel="stylesheet" href="style.css"><script defer src="app.js"></script></head>
+<body>
+<header><strong>Gitok</strong><span id="repo"></span><small>READ ONLY</small></header>
+<form id="filters">
+  <label>View <select id="mode"><option value="head">Current checkout (HEAD)</option><option value="all">All refs</option><option value="compare">Compare branches</option></select></label>
+  <label class="compare" hidden>Base <select id="base"></select></label>
+  <label class="compare" hidden>Branch <select id="tip"></select></label>
+  <label>Commit message <input id="query" type="search" placeholder="Search history"></label>
+  <label><input id="first" type="checkbox"> First parent</label>
+  <button>Apply</button>
+</form>
+<main><section id="history" aria-label="Commit history"><div class="bar"><h2>History</h2><span id="count" role="status"></span></div>
+<div class="scroll"><div id="list"></div><button id="more" hidden>Load older commits</button></div></section>
+<section id="changes" aria-label="Changes"><div class="bar patchbar"><div class="title"><small>CHANGES</small><h2 id="heading">Commit details</h2></div>
+<div class="actions"><button hidden id="combined">Combined diff</button><button id="wrap" aria-pressed="false">Wrap lines</button><button id="focus" aria-pressed="false" title="Hide history and filters; press Escape to return">Focus diff</button></div></div>
+<p id="status" role="status">Select a commit to inspect its patch.</p>
+<div id="reader" tabindex="0" aria-label="Patch" role="region">
+<details hidden id="details"><summary>Commit information &amp; file stats</summary><pre id="intro"></pre></details>
+<pre id="diff"></pre></div>
+</section></main>
+</body></html>

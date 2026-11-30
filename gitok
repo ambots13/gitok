@@ -1,0 +1,185 @@
+#!/usr/bin/env python3
+import argparse
+import json
+from pathlib import Path
+import re
+import secrets
+import subprocess
+import sys
+import tempfile
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from urllib.parse import parse_qs, urlsplit
+import webbrowser
+
+
+ASSETS = Path(__file__).resolve().parent
+PAGE = 100
+PATCH_LIMIT = 1024 * 1024
+OID = re.compile(r"(?:[a-f0-9]{40}|[a-f0-9]{64})\Z")
+
+
+class GitError(ValueError):
+    pass
+
+
+def command(repo, *args):
+    return ["git", "--no-pager", "--no-optional-locks", "-C", repo,
+            "-c", "color.ui=false", "-c", "log.showSignature=false", *args]
+
+
+def git(repo, *args):
+    result = subprocess.run(command(repo, *args), capture_output=True, timeout=60)
+    if result.returncode:
+        raise GitError(result.stderr.decode(errors="replace").strip() or "Git command failed")
+    return result.stdout.decode(errors="replace")
+
+
+def branches(repo):
+    output = git(repo, "for-each-ref", "--format=%(refname)", "refs/heads", "refs/remotes")
+    return output.splitlines()
+
+
+def comparison(repo, params):
+    refs = [params.get(k, "") for k in ("base", "tip")]
+    if not any(refs):
+        return None
+    valid = set(branches(repo))
+    if not all(ref in valid for ref in refs):
+        raise ValueError("Select two existing branches.")
+    return [git(repo, "rev-parse", "--verify", ref + "^{commit}").strip() for ref in refs]
+
+
+def history(repo, params):
+    offset = int(params.get("offset", "0"))
+    if not 0 <= offset <= 2**31 - 1:
+        raise ValueError("Invalid history offset.")
+    pair = comparison(repo, params)
+    args = ["log", "--graph", "--decorate=short", "--no-notes",
+            "--format=%x00%H%x00%s%x00%an%x00%as%x00%D", f"--skip={offset}",
+            f"--max-count={PAGE + 1}"]
+    if params.get("first") == "1":
+        args.append("--first-parent")
+    if params.get("q"):
+        args.extend(["--fixed-strings", "--regexp-ignore-case", "--grep=" + params["q"]])
+    if pair:
+        args.append(f"{pair[0]}..{pair[1]}")
+    elif params.get("scope") == "all":
+        args.append("--all")
+    else:
+        head = subprocess.run(command(repo, "rev-parse", "--verify", "--quiet", "HEAD^{commit}"),
+                              capture_output=True, timeout=60)
+        if head.returncode == 1:
+            return {"rows": [], "more": False}
+        if head.returncode:
+            raise GitError(head.stderr.decode(errors="replace").strip() or "Cannot resolve HEAD")
+        args.append(head.stdout.decode().strip())
+    rows = []
+    count = 0
+    for line in git(repo, *args, "--").split("\n"):
+        if not line:
+            continue
+        fields = line.split("\0")
+        if len(fields) == 6:
+            count += 1
+            if count > PAGE:
+                break
+        rows.append(fields)
+    return {"rows": rows, "more": count > PAGE}
+
+
+def patch(repo, params):
+    options = ["--no-ext-diff", "--no-textconv", "--no-color", "--stat", "--patch"]
+    if "oid" in params:
+        oid = params["oid"]
+        if not OID.fullmatch(oid):
+            raise ValueError("Invalid commit ID.")
+        args = ["show", "--format=fuller", "--no-notes", "--diff-merges=first-parent",
+                *options, oid + "^{commit}", "--"]
+    else:
+        pair = comparison(repo, params)
+        if not pair:
+            raise ValueError("Choose branches to compare.")
+        args = ["diff", *options, "...".join(pair), "--"]
+    with tempfile.TemporaryFile() as errors, subprocess.Popen(
+            command(repo, *args), stdout=subprocess.PIPE, stderr=errors) as process:
+        data = process.stdout.read(PATCH_LIMIT + 1)
+        truncated = len(data) > PATCH_LIMIT
+        if truncated:
+            process.kill()
+        if process.wait() and not truncated:
+            errors.seek(0)
+            raise GitError(errors.read().decode(errors="replace").strip() or "Diff failed")
+    return {"text": data[:PATCH_LIMIT].decode(errors="replace"), "truncated": truncated}
+
+
+def serve(repo, launch):
+    prefix = "/" + secrets.token_urlsafe(24) + "/"
+
+    class Viewer(BaseHTTPRequestHandler):
+        def do_GET(self):
+            uri = urlsplit(self.path)
+            if self.headers.get("Host") != host or not uri.path.startswith(prefix):
+                self.send_error(404)
+                return
+            route = uri.path[len(prefix):]
+            params = {k: v[-1] for k, v in parse_qs(uri.query).items()}
+            status, mime = 200, "application/json; charset=utf-8"
+            try:
+                if route in ("", "app.js", "style.css"):
+                    filename, mime = {"": ("index.html", "text/html; charset=utf-8"),
+                                      "app.js": ("app.js", "text/javascript; charset=utf-8"),
+                                      "style.css": ("style.css", "text/css")}[route]
+                    data = (ASSETS / filename).read_bytes()
+                elif route == "info":
+                    data = json.dumps({"repo": repo, "branches": branches(repo)}).encode()
+                elif route in ("history", "patch"):
+                    data = json.dumps((history if route == "history" else patch)(repo, params)).encode()
+                else:
+                    self.send_error(404)
+                    return
+            except (ValueError, OSError, subprocess.TimeoutExpired) as exc:
+                status, data = 400, json.dumps({"error": str(exc)}).encode()
+            self.send_response(status)
+            self.send_header("Content-Type", mime)
+            self.send_header("Content-Length", str(len(data)))
+            self.send_header("Cache-Control", "no-store")
+            self.send_header("Referrer-Policy", "no-referrer")
+            self.send_header("Content-Security-Policy",
+                             "default-src 'self'; object-src 'none'; frame-ancestors 'none'; base-uri 'none'")
+            self.end_headers()
+            try:
+                self.wfile.write(data)
+            except (BrokenPipeError, ConnectionResetError):
+                pass  # The browser navigated away or cancelled the request.
+
+        def log_request(self, *args):
+            pass  # Keep private per-session URLs out of access logs.
+
+    with ThreadingHTTPServer(("127.0.0.1", 0), Viewer) as server:
+        host = f"127.0.0.1:{server.server_port}"
+        url = f"http://{host}{prefix}"
+        print(f"Gitok: {url}\nPress Ctrl+C to stop.", flush=True)
+        if launch and not webbrowser.open(url):
+            print("Browser did not open; open the URL above.", file=sys.stderr)
+        try:
+            server.serve_forever()
+        except KeyboardInterrupt:
+            pass
+
+
+def main():
+    parser = argparse.ArgumentParser(description="Explore Git history in your browser, read-only.")
+    parser.add_argument("path", nargs="?", default=".", help="repository or subdirectory (default: .)")
+    parser.add_argument("--no-browser", action="store_true", help="print the local URL without opening it")
+    args = parser.parse_args()
+    try:
+        repo = git(args.path, "rev-parse", "--absolute-git-dir" if
+                   git(args.path, "rev-parse", "--is-bare-repository").strip() == "true"
+                   else "--show-toplevel").rstrip("\n")
+        serve(repo, not args.no_browser)
+    except (OSError, ValueError, subprocess.TimeoutExpired) as exc:
+        parser.exit(1, f"gitok: {exc}\n")
+
+
+if __name__ == "__main__":
+    main()

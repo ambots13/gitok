@@ -1,0 +1,60 @@
+:root { color-scheme: dark; font: 14px/1.45 system-ui,sans-serif; background: #10161c; color: #e3ecf2; --line: #30404c; --muted: #abc0cc; --mint: #86e8c1 }
+* { box-sizing: border-box }
+[hidden] { display: none !important }
+body { margin: 0; height: 100vh; height: 100dvh; display: flex; flex-direction: column }
+header,form,.bar,.actions { display: flex; align-items: center; gap: .75rem }
+header,form,.bar { padding: .5rem 1rem; border-bottom: 1px solid var(--line) }
+header { background: #17242c }
+header strong { color: var(--mint); font-size: 1.35rem }
+#repo,.meta,.summary,#heading { white-space: nowrap; overflow: hidden; text-overflow: ellipsis }
+small { font-size: .68rem; font-weight: 700; letter-spacing: .12em; color: var(--muted) }
+header small { margin-left: auto; white-space: nowrap }
+form,.actions { flex-wrap: wrap }
+form { background: #131c23; font-size: .85rem }
+button,select,input { font: inherit; background: #202c36; color: inherit; border: 1px solid #485b68; border-radius: .4rem; padding: .32rem .55rem; max-width: 100% }
+button,select,summary { cursor: pointer }
+button:hover { background: #30404b }
+button[aria-pressed=true] { border-color: var(--mint); color: var(--mint) }
+:focus-visible { outline: 2px solid var(--mint); outline-offset: -2px }
+main,#changes,#history { display: flex; flex-direction: column; min-height: 0; min-width: 0 }
+main,#changes,#reader { flex: 1 }
+#history { flex: none; max-height: 22vh; border-bottom: 2px solid #425863 }
+.scroll,#reader { overflow: auto; min-height: 0 }
+.bar { background: #1b2832; flex: none; min-height: 2rem; padding-block: .28rem }
+h2 { font-size: .96rem; margin: 0 }
+#count,.meta,#status { color: var(--muted); font-size: .82rem }
+#more { margin: .45rem 1rem }
+.commit,.edge { display: flex; align-items: center; gap: .8rem; width: 100%; padding: 0 1rem; text-align: left; border: 0; border-radius: 0; background: transparent }
+.commit { min-height: 1.85rem }
+.commit:hover { background: #1e303a }
+.commit[aria-current=true] { background: #203d3d; box-shadow: inset 3px 0 var(--mint) }
+.graph,pre { font: .9rem/1.5 ui-monospace,monospace; white-space: pre }
+.graph { flex: none; color: var(--mint) }
+.meta { flex: 0 1 auto; max-width: 45%; margin-left: auto }
+.title { min-width: 0; flex: 1 }
+.patchbar { padding-block: .45rem; justify-content: space-between }
+.actions { gap: .45rem; font-size: .85rem }
+#status { margin: .55rem 1rem }
+#status:empty { display: none }
+#reader { padding: .65rem 1rem 2rem }
+pre { margin: 0; tab-size: 4 }
+details { color: var(--muted); font-size: .84rem; margin-bottom: .65rem }
+details pre { margin-top: .5rem }
+.wrapped pre { white-space: pre-wrap; overflow-wrap: anywhere }
+.file { color: #f0d79d; font-weight: 700 }
+.add { color: #9ceab8; background: #172c25 }
+.del { color: #ffafad; background: #342326 }
+.hunk { color: #98cdff }
+.focused #history,.focused #filters { display: none }
+@media(max-width: 700px) {
+  #history { max-height: 16vh }
+  form { gap: .4rem .8rem }
+  form label { max-width: 100% }
+  .patchbar { align-items: start; flex-direction: column; gap: .3rem }
+  .meta { max-width: 30% }
+  #repo { font-size: .82rem }
+}
+@media(max-height: 520px) {
+  body { min-height: 28rem }
+  #history { max-height: 6rem }
+}
